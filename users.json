@@ -1,7 +1,11 @@
 {
   "catatan": "Daftar pelanggan ArchHub paket Lengkap. Kunci = UserId Roblox (angka, dalam tanda kutip). Hapus satu baris untuk mencabut akses; perubahan berlaku beberapa menit kemudian karena cache GitHub.",
   "users": {
-    "11628216663": { "nama": "Archioooooo", "sampai": "" },
+    "11628216663": { "nama": "ArchHub", "sampai": "" },
+    "8551446647" : { "nama": "ArchHub", "sampai": "" },
+    "12229889531" : { "nama": "ArchHub", "sampai": "" },
+    "12229833368" : { "nama": "ArchHub", "sampai": "" },
+    "11745970848" : { "nama": "ArchHub", "sampai": "" },
 
     "9999999": false
   }
