@@ -2373,6 +2373,8 @@ addFeature({
         end
         return fired
     end
+    -- dipakai Mancing Cepat (tombol AUTO game) dan Favorite Ikan
+    X.fireSignal = fireConns
 
     local function waitStable(btn, maxWait)
         local t0 = os.clock()
