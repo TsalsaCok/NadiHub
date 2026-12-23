@@ -125,7 +125,7 @@ local function halamanKey(pesanAwal)
     baru("UIStroke", kartu, {Color = Color3.fromHex("#1FB6FF"), Thickness = 1.5, Transparency = 0.45})
 
     baru("TextLabel", kartu, {
-        Size = UDim2.new(1, -24, 0, 26),
+        Size = UDim2.new(1, -60, 0, 26),
         Position = UDim2.fromOffset(12, 14),
         BackgroundTransparency = 1,
         Text = "NADIHUB",
@@ -134,6 +134,22 @@ local function halamanKey(pesanAwal)
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
     })
+
+    local btnTutup = baru("TextButton", kartu, {
+        Size = UDim2.fromOffset(26, 26),
+        Position = UDim2.new(1, -36, 0, 12),
+        BackgroundColor3 = Color3.fromHex("#16233B"),
+        Text = "X",
+        TextColor3 = Color3.fromHex("#FF5C6C"),
+        TextSize = 14,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = true,
+        BorderSizePixel = 0,
+    })
+    sudut(btnTutup, 8)
+    btnTutup.MouseButton1Click:Connect(function()
+        gui:Destroy()
+    end)
 
     baru("TextLabel", kartu, {
         Size = UDim2.new(1, -24, 0, 18),
