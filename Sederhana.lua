@@ -35,23 +35,25 @@ local player = Players.LocalPlayer
 ---------------------------------------------------------------------
 -- TEMA (Cyber Blueprint)
 ---------------------------------------------------------------------
+-- Tema "Senadi": kayu cokelat, tepi krem, salju, hijau pinus, merah berry.
 local T = {
-    bg         = Color3.fromHex("#0B1220"),
-    bg2        = Color3.fromHex("#0E1A30"),
-    panel      = Color3.fromHex("#111B2E"),
-    panel2     = Color3.fromHex("#16233B"),
-    line       = Color3.fromHex("#1E3350"),
-    accent     = Color3.fromHex("#1FB6FF"),
-    accentDeep = Color3.fromHex("#1478D4"),
-    text       = Color3.fromHex("#E6F1FF"),
-    muted      = Color3.fromHex("#8FA6C4"),
-    dark       = Color3.fromHex("#06101F"),
-    danger     = Color3.fromHex("#FF5C6C"),
-    ok         = Color3.fromHex("#3DDC97"),
-    warn       = Color3.fromHex("#F5B94A"),
-    off        = Color3.fromHex("#22304A"),
-    selected   = Color3.fromHex("#1B4468"),
-    running    = Color3.fromHex("#12483A"),
+    bg         = Color3.fromHex("#1E120C"),
+    bg2        = Color3.fromHex("#2A1810"),
+    panel      = Color3.fromHex("#35221A"),
+    panel2     = Color3.fromHex("#432C20"),
+    line       = Color3.fromHex("#5C3B28"),
+    accent     = Color3.fromHex("#E3A857"),
+    accentDeep = Color3.fromHex("#B9702F"),
+    text       = Color3.fromHex("#F6E7D3"),
+    muted      = Color3.fromHex("#BFA288"),
+    dark       = Color3.fromHex("#140B07"),
+    danger     = Color3.fromHex("#CE4236"),
+    ok         = Color3.fromHex("#5FAE4A"),
+    warn       = Color3.fromHex("#F0B429"),
+    off        = Color3.fromHex("#4A3124"),
+    selected   = Color3.fromHex("#6B4423"),
+    running    = Color3.fromHex("#2F4A24"),
+    langit     = Color3.fromHex("#9CCBDD"),
 }
 
 ---------------------------------------------------------------------
@@ -67,8 +69,6 @@ local STEER_GAIN = 0.25       -- kekuatan arahan Humanoid kembali ke jalur
 local LOOP_GAP = 2            -- jeda antar putaran replay (detik)
 local MIN_SPEED, MAX_SPEED = 0.25, 3
 
-local HEADER_H = 46
-
 ---------------------------------------------------------------------
 -- STATE
 ---------------------------------------------------------------------
@@ -78,8 +78,9 @@ local lastClickIndex, lastClickTime = nil, 0
 
 local mode = "normal" -- "normal" | "max" | "min"
 local connections = {}
+local terapkanLayout  -- diisi setelah semua elemen UI dibuat
 
--- Bersihkan koneksi input dari eksekusi ArchHub sebelumnya (jika executor menyediakan getgenv).
+-- Bersihkan koneksi input dari eksekusi NadiHub sebelumnya (jika executor menyediakan getgenv).
 local runtimeEnv = (type(getgenv) == "function" and getgenv()) or _G
 -- Re-execute: matikan instance lama DULU (simpan datanya, hentikan semua loop, kunci
 -- penyimpanannya) supaya instance lama tidak menimpa file setelah instance baru memuat.
@@ -327,8 +328,11 @@ local function sectionTitle(parent, text, order)
 end
 
 local function noteLabel(parent, text, order, color, height)
+    -- AutomaticSize.Y: tinggi yang dikirim jadi tinggi minimum, lalu melar
+    -- sendiri kalau teksnya makan lebih banyak baris di layar sempit.
     return make("TextLabel", parent, {
         Size = UDim2.new(1, -6, 0, height or 30),
+        AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = order,
         BackgroundTransparency = 1,
         Text = text,
@@ -421,27 +425,123 @@ end
 -- WINDOW (shell)
 ---------------------------------------------------------------------
 local camera = workspace.CurrentCamera
-local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
 
-local NORMAL_W = math.min(660, viewport.X - 20)
-local NORMAL_H = math.min(400, viewport.Y - 20)
-local MAX_W = math.min(820, viewport.X - 10)
-local MAX_H = math.min(520, viewport.Y - 10)
+---------------------------------------------------------------------
+-- LAYOUT RESPONSIF
+-- Tiga mode dipilih otomatis dari lebar layar, dan dihitung ulang kalau
+-- layar berubah (HP diputar, jendela PC diubah, masuk/keluar fullscreen):
+--   "sempit" (HP)       : tab jadi baris mendatar di atas, panel hampir satu layar
+--   "sedang" (tablet)   : sidebar menyempit
+--   "lebar"  (PC/laptop): sidebar penuh seperti biasa
+-- SKALA memperbesar seluruh isi panel sekaligus (UIScale), jadi ukuran
+-- huruf dan tombol ikut naik di layar kecil maupun 4K.
+---------------------------------------------------------------------
+local L = {
+    mode     = "lebar",
+    skala    = 1,
+    sidebarW = 140,
+    headerH  = 46,
+    sentuh   = false,
+}
+local skalaManual = nil  -- diisi slider di Settings; nil = otomatis
 
+local function viewportSize()
+    local cam = workspace.CurrentCamera or camera
+    local v = cam and cam.ViewportSize
+    if not v or v.X < 1 or v.Y < 1 then return Vector2.new(1280, 720) end
+    return v
+end
+
+-- Mengisi tabel L dari ukuran layar sekarang. Tidak menyentuh GUI.
+local function hitungLayout()
+    local v = viewportSize()
+    local sentuh = UIS.TouchEnabled and not UIS.KeyboardEnabled
+
+    local mode
+    if v.X < 620 then mode = "sempit"
+    elseif v.X < 980 then mode = "sedang"
+    else mode = "lebar" end
+
+    local skala = skalaManual
+    if not skala then
+        if mode == "sempit" then skala = 1.10
+        elseif mode == "sedang" then skala = 1.05
+        elseif v.X >= 2200 then skala = 1.30
+        else skala = 1.00 end
+        if sentuh then skala = skala + 0.05 end
+    end
+    skala = math.clamp(skala, 0.7, 1.8)
+
+    -- Ukuran jendela ditulis dalam satuan UI; piksel di layar = satuan x skala.
+    -- Dengan begitu panel ikut membesar di layar 4K, bukan tetap kecil di tengah,
+    -- dan tetap dibatasi supaya selalu muat di layar kecil.
+    local muatW, muatH = (v.X - 24) / skala, (v.Y - 24) / skala
+    local nW, nH, mW, mH
+    if mode == "sempit" then
+        nW, nH = (v.X - 12) / skala, (v.Y - 20) / skala
+        mW, mH = (v.X - 6) / skala, (v.Y - 10) / skala
+    elseif mode == "sedang" then
+        nW, nH = math.min(700, muatW), math.min(440, muatH)
+        mW, mH = math.min(860, (v.X - 12) / skala), math.min(560, (v.Y - 12) / skala)
+    else
+        nW, nH = math.min(720, muatW), math.min(450, muatH)
+        mW, mH = math.min(920, (v.X - 12) / skala), math.min(580, (v.Y - 12) / skala)
+    end
+
+    L.mode = mode
+    L.sentuh = sentuh
+    L.skala = skala
+    L.headerH = (mode == "sempit") and 42 or 46
+    L.sidebarW = (mode == "lebar") and 140 or ((mode == "sedang") and 104 or 0)
+    -- tinggi baris tab mendatar di mode sempit (0 = sidebar vertikal)
+    L.tabStripH = (mode == "sempit") and 34 or 0
+    -- tombol lebih tinggi di layar sentuh supaya gampang dipencet
+    L.tabH = (mode == "sempit") and 28 or ((sentuh or mode == "sedang") and 34 or 32)
+
+    L.normalW = math.max(280, math.floor(nW))
+    L.normalH = math.max(200, math.floor(nH))
+    L.maxW = math.max(L.normalW, math.floor(mW))
+    L.maxH = math.max(L.normalH, math.floor(mH))
+
+    -- Halaman dua kolom (Waypoint, Record) baru ditumpuk atas-bawah kalau
+    -- area isinya memang sempit DAN cukup tinggi. Di layar pendek-melebar
+    -- (HP lanskap) dua kolom justru lebih enak dibaca.
+    local lebarIsi, tinggiIsi
+    if mode == "sempit" then
+        lebarIsi = L.normalW - 20
+        tinggiIsi = L.normalH - L.headerH - (4 + L.tabStripH + 6) - 26
+    else
+        lebarIsi = L.normalW - (12 + L.sidebarW + 12) - 12
+        tinggiIsi = L.normalH - L.headerH - 38
+    end
+    L.halamanSempit = (lebarIsi < 430) and (tinggiIsi >= 300)
+    return L
+end
+
+hitungLayout()
+
+local NORMAL_W, NORMAL_H = L.normalW, L.normalH
+local MAX_W, MAX_H = L.maxW, L.maxH
 local NORMAL_SIZE = UDim2.fromOffset(NORMAL_W, NORMAL_H)
 local MAX_SIZE = UDim2.fromOffset(MAX_W, MAX_H)
+local HEADER_H = L.headerH  -- tinggi header, ikut mode layout
 
 local playerGui = player:WaitForChild("PlayerGui")
-local previousGui = playerGui:FindFirstChild("ArchHub")
-if previousGui then
-    previousGui:Destroy()
+-- bersihkan panel versi sebelumnya (nama lama ArchHub ikut dihapus)
+for _, nama in ipairs({"NadiHub", "ArchHub"}) do
+    local previousGui = playerGui:FindFirstChild(nama)
+    if previousGui then
+        previousGui:Destroy()
+    end
 end
-pcall(function()
-    RunService:UnbindFromRenderStep("ArchHubReplay")
-end)
+for _, bind in ipairs({"NadiHubReplay", "ArchHubReplay"}) do
+    pcall(function()
+        RunService:UnbindFromRenderStep(bind)
+    end)
+end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "ArchHub"
+gui.Name = "NadiHub"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 50
 gui.Parent = playerGui
@@ -460,10 +560,14 @@ make("UIGradient", main, {
     Rotation = 90
 })
 
--- ArchHub insignia v2: orb gelap, cincin komet, huruf A rute, denyut waypoint.
+-- Satu UIScale untuk seluruh isi panel: Size di bawah ditulis dalam satuan
+-- UI, lalu dikalikan skala jadi piksel layar.
+local mainScale = make("UIScale", main, {Scale = L.skala})
+
+-- NadiHub insignia v2: orb gelap, cincin komet, huruf A rute, denyut waypoint.
 -- Warna cincin: biru = idle, hijau = route/replay, merah = merekam.
 local miniIcon = make("TextButton", gui, {
-    Name = "ArchHubMiniIcon",
+    Name = "NadiHubMiniIcon",
     Size = UDim2.fromOffset(64, 64),
     Position = UDim2.new(0.5, -32, 0, 0),
     BackgroundColor3 = T.dark,
@@ -561,9 +665,11 @@ do
         end
     end))
 
-    local scale = make("UIScale", miniIcon, {Scale = 1})
-    miniIcon.MouseEnter:Connect(function() tw(scale, {Scale = 1.08}) end)
-    miniIcon.MouseLeave:Connect(function() tw(scale, {Scale = 1}) end)
+    -- ikon mini ikut skala tampilan, jadi tetap enak dipencet di HP dan 4K
+    local scale = make("UIScale", miniIcon, {Scale = L.skala})
+    X.miniScale = scale
+    miniIcon.MouseEnter:Connect(function() tw(scale, {Scale = L.skala * 1.08}) end)
+    miniIcon.MouseLeave:Connect(function() tw(scale, {Scale = L.skala}) end)
 end
 
 -- HEADER
@@ -572,12 +678,12 @@ local header = make("Frame", main, {
     BackgroundTransparency = 1
 })
 
-make("TextLabel", header, {
+local brandLbl = make("TextLabel", header, {
     Size = UDim2.fromOffset(160, 24),
     Position = UDim2.fromOffset(16, 4),
     BackgroundTransparency = 1,
     RichText = true,
-    Text = 'Arch<font color="#1FB6FF">Hub</font>',
+    Text = 'Nadi<font color="#E3A857">Hub</font>',
     TextColor3 = T.text,
     TextSize = 22,
     Font = Enum.Font.GothamBold,
@@ -660,8 +766,9 @@ corner(searchBox, 8)
 stroke(searchBox, T.line, 1, 0)
 
 -- garis pemisah header (glow memudar ke kanan)
+local headerLine
 do
-    local headerLine = make("Frame", main, {
+    headerLine = make("Frame", main, {
         Size = UDim2.new(1, -24, 0, 1),
         Position = UDim2.fromOffset(12, HEADER_H - 1),
         BackgroundColor3 = T.accent,
@@ -695,12 +802,12 @@ local sidebar = make("ScrollingFrame", body, {
     CanvasSize = UDim2.new(0, 0, 0, 0),
     AutomaticCanvasSize = Enum.AutomaticSize.Y
 })
-make("UIListLayout", sidebar, {
+local sidebarLayout = make("UIListLayout", sidebar, {
     Padding = UDim.new(0, 4),
     SortOrder = Enum.SortOrder.LayoutOrder
 })
 
-make("Frame", body, {
+local sidebarDivider = make("Frame", body, {
     Size = UDim2.new(0, 1, 1, -38),
     Position = UDim2.fromOffset(156, 8),
     BackgroundColor3 = T.line,
@@ -715,6 +822,7 @@ local pageHost = make("Frame", body, {
 
 -- FOOTER
 local footerLabel
+local footerBrand
 do
     local footer = make("Frame", body, {
         Size = UDim2.new(1, 0, 0, 22),
@@ -735,12 +843,12 @@ do
         TextTruncate = Enum.TextTruncate.AtEnd
     })
 
-    make("TextLabel", footer, {
+    footerBrand = make("TextLabel", footer, {
         Size = UDim2.fromOffset(130, 22),
         AnchorPoint = Vector2.new(1, 0),
         Position = UDim2.new(1, -14, 0, 0),
         BackgroundTransparency = 1,
-        Text = "ARCHHUB · LOCAL",
+        Text = "NADIHUB · LOCAL",
         TextColor3 = T.muted,
         TextTransparency = 0.4,
         TextSize = 9,
@@ -829,11 +937,16 @@ make("UIPadding", list, {
     PaddingBottom = UDim.new(0, 4)
 })
 
-local wpRight = make("Frame", pages.wp, {
+local wpRight = make("ScrollingFrame", pages.wp, {
     Size = UDim2.new(0, 196, 1, 0),
     AnchorPoint = Vector2.new(1, 0),
     Position = UDim2.new(1, 0, 0, 0),
-    BackgroundTransparency = 1
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 0,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
 })
 make("UIListLayout", wpRight, {
     Padding = UDim.new(0, 6),
@@ -1665,7 +1778,7 @@ end
 --   * selisih kecil          -> Humanoid diarahkan (steer) kembali ke jalur
 --   * selisih > CORRECT_DIST -> karakter di-snap ke posisi rekaman
 ---------------------------------------------------------------------
-local PLAY_BIND = "ArchHubReplay"
+local PLAY_BIND = "NadiHubReplay"
 local playBound = false
 local savedHum, savedWS = nil, nil
 
@@ -1963,10 +2076,27 @@ local function applyMode(newMode)
 
     local targetSize = (mode == "max") and MAX_SIZE or NORMAL_SIZE
 
+    -- jaga panel tetap di dalam layar setelah ukurannya berubah
+    local targetPos = main.Position
+    do
+        local v = viewportSize()
+        local w = targetSize.X.Offset * L.skala
+        local h = targetSize.Y.Offset * L.skala
+        local x, y = targetPos.X.Offset, targetPos.Y.Offset
+        if L.mode == "sempit" then
+            x = math.floor((v.X - w) / 2)
+            y = math.floor((v.Y - h) / 2)
+        end
+        targetPos = UDim2.fromOffset(
+            math.clamp(x, 0, math.max(0, v.X - w)),
+            math.clamp(y, 0, math.max(0, v.Y - h))
+        )
+    end
+
     local tween = TweenService:Create(
         main,
         TweenInfo.new(animEnabled and 0.2 or 0, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {Size = targetSize}
+        {Size = targetSize, Position = targetPos}
     )
     tween.Completed:Connect(function()
         if mode ~= "min" then
@@ -2099,7 +2229,7 @@ local function shutdownHub()
         pcall(function() c:Disconnect() end)
     end
     pcall(function() gui:Destroy() end)
-    for _, name in ipairs({"ArchHubFishBar", "ArchHubMiniIcon"}) do
+    for _, name in ipairs({"NadiHubFishBar", "NadiHubMiniIcon"}) do
         local o = playerGui:FindFirstChild(name)
         if o then pcall(function() o:Destroy() end) end
     end
@@ -2270,7 +2400,7 @@ addFeature({
         -- Terbukti dari diagnosa: klik BELI hanya masuk kalau ditambah GuiInset.
         local center = btn.AbsolutePosition + btn.AbsoluteSize / 2 + GuiService:GetGuiInset()
 
-        -- panel ArchHub (DisplayOrder lebih tinggi) bisa menutupi tombol game, terutama
+        -- panel NadiHub (DisplayOrder lebih tinggi) bisa menutupi tombol game, terutama
         -- di jendela kecil -> klik virtual kena panel. Sembunyikan sebentar saat klik.
         local hidden = false
         if gui and gui.Enabled then
@@ -2919,7 +3049,7 @@ end)()
 
     local function matches(info)
         local c = X.fishCfg
-        -- kolom Cari Nama di ArchHub; kalau kosong pakai kotak pencarian game
+        -- kolom Cari Nama di NadiHub; kalau kosong pakai kotak pencarian game
         local q = string.lower(trim(c.name))
         if q == "" then q = string.lower(trim(gameSearchText())) end
         if q ~= "" then
@@ -3205,10 +3335,10 @@ end)()
 
     -- tombol ★ FAV ALL / ☆ UNFAV ALL menempel di atas bar filter tas (tab Ikan)
     task.spawn(function()
-        local old = player:WaitForChild("PlayerGui"):FindFirstChild("ArchHubFishBar")
+        local old = player:WaitForChild("PlayerGui"):FindFirstChild("NadiHubFishBar")
         if old then old:Destroy() end
         local bar = Instance.new("ScreenGui")
-        bar.Name = "ArchHubFishBar"
+        bar.Name = "NadiHubFishBar"
         bar.ResetOnSpawn = false
         bar.DisplayOrder = 60
         bar.Enabled = false
@@ -4116,7 +4246,7 @@ end)()
 
     Storage.canWrite = canWrite
 
-    -- folder khusus ArchHub (kalau executor mendukung makefolder)
+    -- folder khusus NadiHub (kalau executor mendukung makefolder)
     local useFolder = false
     if canWrite and type(makefolder) == "function" then
         local okF = pcall(function()
@@ -4407,6 +4537,7 @@ end)()
             hotkeys = {},
             pinned = {},
             anim = animEnabled,
+            skalaUI = skalaManual,   -- nil = ukuran otomatis
             autosave = autosaveEnabled,
             antiAfk = antiAfkEnabled,
             legacyMigrated = legacyMigrated,
@@ -4541,6 +4672,11 @@ end)()
         end
 
         if type(data.anim) == "boolean" then animEnabled = data.anim end
+        if type(data.skalaUI) == "number" then
+            skalaManual = math.clamp(data.skalaUI, 0.7, 1.8)
+        else
+            skalaManual = nil
+        end
         if type(data.autosave) == "boolean" then autosaveEnabled = data.autosave end
         if type(data.antiAfk) == "boolean" then antiAfkEnabled = data.antiAfk end
         if type(data.legacyMigrated) == "boolean" then legacyMigrated = data.legacyMigrated end
@@ -5326,6 +5462,68 @@ sectionTitle(pages.settings, "SETTINGS", 0)
 -- PROFIL USER: data script tersimpan per akun (UserId)
 ;(function()
     sectionTitle(pages.settings, "TAMPILAN", 69)
+
+    -- Ukuran tampilan: memperbesar/mengecilkan seluruh isi panel sekaligus.
+    do
+        local PILIHAN = {
+            {nama = "Otomatis",     nilai = nil},
+            {nama = "Kecil",        nilai = 0.85},
+            {nama = "Normal",       nilai = 1.00},
+            {nama = "Besar",        nilai = 1.20},
+            {nama = "Sangat Besar", nilai = 1.40},
+        }
+        local row = make("Frame", pages.settings, {
+            Size = UDim2.new(1, -6, 0, 40),
+            LayoutOrder = 70,
+            BackgroundColor3 = T.panel
+        })
+        corner(row, 8)
+        stroke(row, T.line, 1, 0)
+        make("TextLabel", row, {
+            Size = UDim2.new(1, -140, 1, 0),
+            Position = UDim2.fromOffset(14, 0),
+            BackgroundTransparency = 1,
+            Text = "Ukuran Tampilan",
+            TextColor3 = T.text,
+            TextSize = 13,
+            Font = Enum.Font.Gotham,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        local btn = make("TextButton", row, {
+            Size = UDim2.fromOffset(110, 24),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -10, 0.5, 0),
+            BackgroundColor3 = T.panel2,
+            Text = "Otomatis",
+            TextColor3 = T.accent,
+            Font = Enum.Font.GothamBold,
+            TextSize = 11
+        })
+        corner(btn, 6)
+        stroke(btn, T.line, 1, 0)
+
+        local function indeksSekarang()
+            for i, pil in ipairs(PILIHAN) do
+                if pil.nilai == skalaManual then return i end
+            end
+            return 1
+        end
+        X.refreshSkalaRow = function()
+            btn.Text = PILIHAN[indeksSekarang()].nama
+        end
+        btn.MouseButton1Click:Connect(function()
+            local berikut = PILIHAN[indeksSekarang() % #PILIHAN + 1]
+            skalaManual = berikut.nilai
+            X.refreshSkalaRow()
+            if terapkanLayout then pcall(terapkanLayout) end
+            scheduleSave()
+            toast("Ukuran tampilan: " .. berikut.nama, T.accent)
+        end)
+        X.refreshSkalaRow()
+    end
+
+    noteLabel(pages.settings, "Ukuran Tampilan mengatur besar huruf dan tombol seluruh panel. Otomatis menyesuaikan sendiri dengan layar: di HP panel memakai tab mendatar di atas dan tombol lebih tinggi, di tablet sidebar menyempit, di PC tampilannya penuh. Tata letak dihitung ulang sendiri kalau layar diputar.", 71, T.muted, 60)
     noteLabel(pages.settings, "Sembunyikan Karakter Sendiri hanya berlaku di layarmu, sama seperti opsi 'Sembunyikan pemain lain' milik game: karaktermu tetap dikirim server, jadi pemain lain tetap melihatmu. Tidak ada cara dari sisi script untuk benar-benar menghilang dari layar pemain lain. Yang ikut hilang untuk orang lain cuma label nama di atas kepala, karena pengaturan itu memang direplikasi game.", 72, T.muted, 72)
 
     sectionTitle(pages.settings, "PROFIL USER", 80)
@@ -5505,7 +5703,7 @@ local function makeTab(id, text, order)
         Size = UDim2.new(0, 3, 0.6, 0),
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, 4, 0.5, 0),
-        BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundColor3 = Color3.fromHex("#3A1F10"),
         BorderSizePixel = 0,
         Visible = false
     })
@@ -5522,7 +5720,7 @@ local function makeTab(id, text, order)
         TextXAlignment = Enum.TextXAlignment.Left
     })
 
-    tabs[id] = {btn = btn, grad = grad, bar = bar, label = label}
+    tabs[id] = {btn = btn, grad = grad, bar = bar, label = label, text = text}
 
     btn.MouseButton1Click:Connect(function()
         currentTab = id
@@ -5538,7 +5736,7 @@ local function setTabActive(tab, active)
     tab.grad.Enabled = active
     tab.btn.BackgroundColor3 = active and Color3.new(1, 1, 1) or T.panel
     tab.bar.Visible = active
-    tab.label.TextColor3 = active and Color3.new(1, 1, 1) or T.muted
+    tab.label.TextColor3 = active and T.dark or T.muted
 end
 
 makeTab("wp", "Waypoint", 1)
@@ -5586,6 +5784,214 @@ local function runSearch()
 end
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(runSearch)
+
+---------------------------------------------------------------------
+-- TERAPKAN LAYOUT RESPONSIF
+-- Dipanggil sekali saat panel dibuat, lalu tiap kali ukuran layar berubah
+-- (HP diputar, jendela PC diubah ukurannya, slider skala digeser).
+---------------------------------------------------------------------
+local TextService = game:GetService("TextService")
+
+local function lebarTeksTab(teks)
+    local ok, ukuran = pcall(function()
+        return TextService:GetTextSize(teks, 13, Enum.Font.GothamBold, Vector2.new(1000, 100))
+    end)
+    local w = (ok and ukuran and ukuran.X) or (#teks * 7)
+    return math.floor(w + 24)
+end
+
+terapkanLayout = function()
+    hitungLayout()
+
+    mainScale.Scale = L.skala
+    NORMAL_W, NORMAL_H = L.normalW, L.normalH
+    MAX_W, MAX_H = L.maxW, L.maxH
+    NORMAL_SIZE = UDim2.fromOffset(NORMAL_W, NORMAL_H)
+    MAX_SIZE = UDim2.fromOffset(MAX_W, MAX_H)
+    HEADER_H = L.headerH
+
+    local sempit = (L.mode == "sempit")
+
+    ------------------------------------------------ ukuran & posisi jendela
+    if mode ~= "min" then
+        main.Size = (mode == "max") and MAX_SIZE or NORMAL_SIZE
+    end
+    do
+        local v = viewportSize()
+        local w = ((mode == "max") and MAX_W or NORMAL_W) * L.skala
+        local h = ((mode == "max") and MAX_H or NORMAL_H) * L.skala
+        local x, y = main.Position.X.Offset, main.Position.Y.Offset
+        if sempit or main.Position.X.Scale ~= 0 or main.Position.Y.Scale ~= 0 then
+            -- di HP panel selalu ditengahkan; di PC posisi hasil drag dipertahankan
+            x = math.floor((v.X - w) / 2)
+            y = math.floor((v.Y - h) / 2)
+        end
+        main.Position = UDim2.fromOffset(
+            math.clamp(x, 0, math.max(0, v.X - w)),
+            math.clamp(y, 0, math.max(0, v.Y - h))
+        )
+    end
+
+    ------------------------------------------------------------------ header
+    header.Size = UDim2.new(1, 0, 0, HEADER_H)
+    headerLine.Position = UDim2.fromOffset(12, HEADER_H - 1)
+    body.Size = UDim2.new(1, 0, 1, -HEADER_H)
+    body.Position = UDim2.fromOffset(0, HEADER_H)
+
+    if sempit then
+        brandLbl.Size = UDim2.fromOffset(84, 22)
+        brandLbl.Position = UDim2.fromOffset(10, 3)
+        brandLbl.TextSize = 16
+        X.headerMapLbl.Visible = false
+        for i, b in ipairs({closeBtn, maxBtn, minBtn}) do
+            b.Size = UDim2.fromOffset(26, 26)
+            b.Position = UDim2.new(1, -(10 + (i - 1) * 30), 0.5, 0)
+        end
+        searchBox.Size = UDim2.new(1, -194, 0, 26)
+        searchBox.Position = UDim2.new(1, -100, 0.5, 0)
+        searchBox.PlaceholderText = "Cari fitur..."
+    else
+        brandLbl.Size = UDim2.fromOffset(160, 24)
+        brandLbl.Position = UDim2.fromOffset(16, 4)
+        brandLbl.TextSize = 22
+        X.headerMapLbl.Visible = true
+        for i, b in ipairs({closeBtn, maxBtn, minBtn}) do
+            b.Size = UDim2.fromOffset(28, 26)
+            b.Position = UDim2.new(1, -(12 + (i - 1) * 34), 0.5, 0)
+        end
+        searchBox.Size = UDim2.fromOffset(180, 28)
+        searchBox.Position = UDim2.new(1, -118, 0.5, 0)
+        searchBox.PlaceholderText = "Cari fitur..."
+    end
+
+    ------------------------------------------------------ sidebar / baris tab
+    if sempit then
+        sidebarLayout.FillDirection = Enum.FillDirection.Horizontal
+        sidebar.ScrollingDirection = Enum.ScrollingDirection.X
+        sidebar.AutomaticCanvasSize = Enum.AutomaticSize.X
+        sidebar.ScrollBarThickness = 0
+        sidebar.Size = UDim2.new(1, -20, 0, L.tabStripH)
+        sidebar.Position = UDim2.fromOffset(10, 4)
+        sidebarDivider.Visible = false
+
+        local atas = 4 + L.tabStripH + 6
+        pageHost.Position = UDim2.fromOffset(10, atas)
+        pageHost.Size = UDim2.new(1, -20, 1, -atas - 26)
+    else
+        sidebarLayout.FillDirection = Enum.FillDirection.Vertical
+        sidebar.ScrollingDirection = Enum.ScrollingDirection.Y
+        sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        sidebar.ScrollBarThickness = 2
+        sidebar.Size = UDim2.new(0, L.sidebarW, 1, -38)
+        sidebar.Position = UDim2.fromOffset(12, 8)
+        sidebarDivider.Visible = true
+        sidebarDivider.Position = UDim2.fromOffset(12 + L.sidebarW + 4, 8)
+
+        local kiri = 12 + L.sidebarW + 12
+        pageHost.Position = UDim2.fromOffset(kiri, 8)
+        pageHost.Size = UDim2.new(1, -kiri - 12, 1, -38)
+    end
+
+    for _, tab in pairs(tabs) do
+        if sempit then
+            tab.btn.Size = UDim2.fromOffset(lebarTeksTab(tab.text), L.tabH)
+            tab.label.Size = UDim2.new(1, -12, 1, 0)
+            tab.label.Position = UDim2.fromOffset(6, 0)
+            tab.label.TextXAlignment = Enum.TextXAlignment.Center
+            tab.label.TextSize = 12
+            tab.bar.AnchorPoint = Vector2.new(0.5, 1)
+            tab.bar.Position = UDim2.new(0.5, 0, 1, -3)
+            tab.bar.Size = UDim2.new(1, -16, 0, 3)
+        else
+            tab.btn.Size = UDim2.new(1, -6, 0, L.tabH)
+            tab.label.Size = UDim2.new(1, -24, 1, 0)
+            tab.label.Position = UDim2.fromOffset(18, 0)
+            tab.label.TextXAlignment = Enum.TextXAlignment.Left
+            tab.label.TextSize = (L.sidebarW < 120) and 12 or 13
+            tab.bar.AnchorPoint = Vector2.new(0, 0.5)
+            tab.bar.Position = UDim2.new(0, 4, 0.5, 0)
+            tab.bar.Size = UDim2.new(0, 3, 0.6, 0)
+        end
+    end
+
+    ------------------------------------------------------------------ footer
+    if footerBrand then
+        footerBrand.Visible = not sempit
+    end
+    footerLabel.Size = sempit and UDim2.new(1, -24, 1, 0) or UDim2.new(1, -150, 1, 0)
+
+    ------------------------------------------------------- halaman Waypoint
+    -- dua kolom ditumpuk atas-bawah hanya kalau area isinya sempit dan tinggi
+    local tumpuk = L.halamanSempit
+    if tumpuk then
+        filterBox.Size = UDim2.new(1, 0, 0, 30)
+        list.Size = UDim2.new(1, 0, 1, -174)
+        wpRight.AnchorPoint = Vector2.new(0, 1)
+        wpRight.Position = UDim2.new(0, 0, 1, 0)
+        wpRight.Size = UDim2.new(1, 0, 0, 132)
+        wpRight.ScrollBarThickness = 3
+    else
+        filterBox.Size = UDim2.new(1, -206, 0, 30)
+        list.Size = UDim2.new(1, -206, 1, -36)
+        wpRight.AnchorPoint = Vector2.new(1, 0)
+        wpRight.Position = UDim2.new(1, 0, 0, 0)
+        wpRight.Size = UDim2.new(0, 196, 1, 0)
+        wpRight.ScrollBarThickness = 0
+    end
+
+    -- halaman Record
+    if tumpuk then
+        recLeft.Size = UDim2.new(1, 0, 0, 150)
+        recLeft.Position = UDim2.fromOffset(0, 0)
+        recRight.Position = UDim2.fromOffset(0, 158)
+        recRight.Size = UDim2.new(1, 0, 1, -158)
+    else
+        recLeft.Size = UDim2.new(0, 210, 1, 0)
+        recLeft.Position = UDim2.fromOffset(0, 0)
+        recRight.Position = UDim2.fromOffset(220, 0)
+        recRight.Size = UDim2.new(1, -220, 1, 0)
+    end
+
+    ------------------------------------------------- ikon mini tetap di layar
+    do
+        if X.miniScale then X.miniScale.Scale = L.skala end
+        local v = viewportSize()
+        local inset = game:GetService("GuiService"):GetGuiInset()
+        local w, h = miniIcon.AbsoluteSize.X, miniIcon.AbsoluteSize.Y
+        if w > 0 then
+            miniIcon.Position = UDim2.fromOffset(
+                math.clamp(miniIcon.Position.X.Offset, -inset.X, math.max(-inset.X, v.X - w - inset.X)),
+                math.clamp(miniIcon.Position.Y.Offset, -inset.Y, math.max(-inset.Y, v.Y - h - inset.Y))
+            )
+        end
+    end
+end
+
+terapkanLayout()
+
+-- Hitung ulang saat layar berubah: HP diputar, jendela diubah, fullscreen.
+do
+    local jadwal = false
+    local function jadwalkan()
+        if jadwal then return end
+        jadwal = true
+        task.delay(0.1, function()
+            jadwal = false
+            pcall(terapkanLayout)
+        end)
+    end
+    local cam = workspace.CurrentCamera
+    if cam then
+        table.insert(connections, cam:GetPropertyChangedSignal("ViewportSize"):Connect(jadwalkan))
+    end
+    table.insert(connections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+        local c = workspace.CurrentCamera
+        if c then
+            table.insert(connections, c:GetPropertyChangedSignal("ViewportSize"):Connect(jadwalkan))
+        end
+        jadwalkan()
+    end))
+end
 
 ---------------------------------------------------------------------
 -- INPUT: HOTKEY
@@ -5656,9 +6062,12 @@ do
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            main.Position = UDim2.new(
-                startPos.X.Scale, startPos.X.Offset + delta.X,
-                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            -- dibatasi tepi layar supaya panel tidak bisa hilang terseret keluar
+            local v = viewportSize()
+            local w, h = main.AbsoluteSize.X, main.AbsoluteSize.Y
+            main.Position = UDim2.fromOffset(
+                math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, v.X - w)),
+                math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, v.Y - h))
             )
         end
     end))
@@ -5675,15 +6084,18 @@ end
 -- INIT
 ---------------------------------------------------------------------
 Storage.loadSettings()
+-- pilihan Ukuran Tampilan baru diketahui sesudah setelan dimuat
+if terapkanLayout then pcall(terapkanLayout) end
+if X.refreshSkalaRow then pcall(X.refreshSkalaRow) end
 if X.refreshBuyCards then X.refreshBuyCards() end
 do
 local loadedOk, loadedA, loadedB = Storage.loadMap()
 local migrated = Storage.migrateLegacy()
 
-local initMsg = "ArchHub siap · B minimize"
+local initMsg = "NadiHub siap · B minimize"
 local initColor = T.accent
 if loadedOk then
-    initMsg = string.format("Dimuat: %d waypoint, %d rekaman · ArchHub siap", loadedA, loadedB)
+    initMsg = string.format("Dimuat: %d waypoint, %d rekaman · NadiHub siap", loadedA, loadedB)
     initColor = T.ok
 elseif not Storage.canWrite then
     initMsg = "writefile/readfile tidak tersedia · pakai Export/Import untuk rekaman"
@@ -5694,7 +6106,7 @@ elseif loadedA == "corrupt" or loadedA == "read" then
 end
 
 if migrated and migrated > 0 then
-    initMsg = string.format("Migrasi: %d rekaman lama dimasukkan ke map ini · ArchHub siap", migrated)
+    initMsg = string.format("Migrasi: %d rekaman lama dimasukkan ke map ini · NadiHub siap", migrated)
     initColor = T.ok
 end
 
