@@ -31,6 +31,9 @@ local HttpService = game:GetService("HttpService")
 
 local player = Players.LocalPlayer
 
+-- Keterangan paket untuk kartu di tab Beranda. Diisi ulang oleh gate di
+-- paket Lengkap; di paket Sederhana nilainya tetap seperti di bawah.
+local INFO_PAKET = {nama = "Sederhana", sampai = nil, catatan = "tanpa gate pelanggan"}
 
 ---------------------------------------------------------------------
 -- TEMA (Cyber Blueprint)
@@ -876,6 +879,7 @@ end
 ---------------------------------------------------------------------
 local pages = {}
 
+pages.home = newScroll(pageHost)   -- tab pertama: profil & ringkasan
 pages.wp = make("Frame", pageHost, {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
@@ -1325,7 +1329,8 @@ refresh = function()
     syncDelayBox()
 end
 
-saveBtn.MouseButton1Click:Connect(function()
+-- dipakai tombol + SAVE POSITION dan hotkey "Simpan Posisi Sekarang"
+function X.simpanPosisiSekarang()
     local root = getRoot()
     if not root then
         toast("Karakter tidak ditemukan", T.warn)
@@ -1345,7 +1350,9 @@ saveBtn.MouseButton1Click:Connect(function()
     toast("Posisi disimpan: " .. waypoints[selected].name, T.ok)
     refresh()
     scheduleSave()
-end)
+end
+
+saveBtn.MouseButton1Click:Connect(X.simpanPosisiSekarang)
 
 filterBox:GetPropertyChangedSignal("Text"):Connect(function() refresh() end)
 
@@ -2259,12 +2266,17 @@ end
 -- Settings
 addFeature({
     id = "minimize", name = "Minimize Window", page = "settings", kind = "action",
-    key = Enum.KeyCode.B,
+    key = Enum.KeyCode.B, hotkeyUtama = true,
     run = toggleMinimize
 })
 addFeature({
-    id = "teleportSel", name = "Teleport to Selected", page = "settings", kind = "action",
-    key = nil,
+    id = "savePos", name = "Simpan Posisi Sekarang", page = "wp", kind = "action",
+    key = Enum.KeyCode.V, hotkeyUtama = true,
+    run = function() X.simpanPosisiSekarang() end
+})
+addFeature({
+    id = "teleportSel", name = "Teleport ke Waypoint Terpilih", page = "settings", kind = "action",
+    key = Enum.KeyCode.T, hotkeyUtama = true,
     run = function()
         if not selected or not waypoints[selected] then
             toast("Pilih waypoint dulu", T.warn)
@@ -2849,6 +2861,7 @@ end)()
             local v, src = readLuck()
             if v then
                 lastValue, lastSource = v, src
+                X.luckTerakhir = v   -- dipakai kartu di tab Beranda
                 local thr = X.luckCfg.threshold
                 local okL, linkMsg = pcall(linkEvent, v, thr)
                 local tail = (okL and linkMsg) and ("\n" .. linkMsg) or ""
@@ -4152,6 +4165,7 @@ end)()
 
     addFeature({
         id = "fastFish", name = "Mancing Cepat", page = "fish", kind = "toggle", rowOrder = 10,
+        key = Enum.KeyCode.F, hotkeyUtama = true,
         key = nil,
         get = function() return ffOn end,
         run = function()
@@ -5628,16 +5642,73 @@ do
         updateAllRows()
     end)
 
-    sectionTitle(pages.settings, "HOTKEY CONFIGURATION", 102)
+    sectionTitle(pages.settings, "DAFTAR TOMBOL", 102)
+
+    -- Dari 60-an fitur, hanya yang ditandai hotkeyUtama (alur Cook & Grill,
+    -- Mancing, Summit, dan kontrol panel) yang tampil. Sisanya tetap ada,
+    -- cuma disembunyikan di balik saklar di bawah ini, dan fitur yang sudah
+    -- terlanjur diberi tombol sendiri selalu ikut tampil.
+    local hotkeyShowAll = false
+    local hotkeyRowFrames = {}
+    local refreshHotkeyVisibility
+
+    local showAllRow = make("Frame", pages.settings, {
+        Size = UDim2.new(1, -6, 0, 34), LayoutOrder = 103,
+        BackgroundColor3 = T.panel
+    })
+    corner(showAllRow, 7)
+    stroke(showAllRow, T.line, 1, 0)
+    make("TextLabel", showAllRow, {
+        Size = UDim2.new(1, -70, 1, 0), Position = UDim2.fromOffset(10, 0),
+        BackgroundTransparency = 1, Text = "Tampilkan Semua Fitur",
+        TextColor3 = T.text, TextSize = 11, Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
+    })
+    local showAllSwitch = make("TextButton", showAllRow, {
+        Size = UDim2.fromOffset(40, 20), AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -10, 0.5, 0), BackgroundColor3 = T.off,
+        Text = "", AutoButtonColor = false
+    })
+    corner(showAllSwitch, 10)
+    local showAllKnob = make("Frame", showAllSwitch, {
+        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 2, 0.5, 0), BackgroundColor3 = T.text,
+        BorderSizePixel = 0
+    })
+    corner(showAllKnob, 8)
+    showAllSwitch.MouseButton1Click:Connect(function()
+        hotkeyShowAll = not hotkeyShowAll
+        refreshHotkeyVisibility()
+    end)
+
+    local hotkeyNote = noteLabel(pages.settings,
+        "", 104, T.muted, 28)
+
     local hotkeyRows = {}
     refreshHotkeyRows = function()
         for _, updater in ipairs(hotkeyRows) do updater() end
     end
+
+    refreshHotkeyVisibility = function()
+        local tampil = 0
+        for _, r in ipairs(hotkeyRowFrames) do
+            local lihat = hotkeyShowAll or r.def.hotkeyUtama == true or r.def.key ~= nil
+            r.frame.Visible = lihat
+            if lihat then tampil += 1 end
+        end
+        showAllSwitch.BackgroundColor3 = hotkeyShowAll and T.accent or T.off
+        showAllKnob.Position = hotkeyShowAll and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+        hotkeyNote.Text = hotkeyShowAll
+            and string.format("Menampilkan semua %d fitur.", tampil)
+            or string.format("Menampilkan %d fitur yang sering dipakai di map ini. Nyalakan saklar di atas kalau mau memberi tombol ke fitur lain.", tampil)
+    end
+
     for i, def in ipairs(features) do
         local row = make("Frame", pages.settings, {
-            Size = UDim2.new(1, -6, 0, 34), LayoutOrder = 102 + i,
+            Size = UDim2.new(1, -6, 0, 34), LayoutOrder = 110 + i,
             BackgroundColor3 = T.panel
         })
+        table.insert(hotkeyRowFrames, {frame = row, def = def})
         corner(row, 7)
         stroke(row, T.line, 1, 0)
         make("TextLabel", row, {
@@ -5673,6 +5744,317 @@ do
         table.insert(hotkeyRows, updateKey)
         updateKey()
     end
+
+    refreshHotkeyVisibility()
+end
+
+---------------------------------------------------------------------
+-- PAGE BERANDA
+-- Tab pertama: siapa kamu, paketmu, lalu ringkasan kerja di map ini
+-- (Cook & Grill, Mancing, Summit) lengkap dengan saklarnya.
+---------------------------------------------------------------------
+;(function()
+    local page = pages.home
+
+    local function kartu(order, tinggi)
+        local f = make("Frame", page, {
+            Size = UDim2.new(1, -6, 0, tinggi),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            LayoutOrder = order,
+            BackgroundColor3 = T.panel
+        })
+        corner(f, 8)
+        stroke(f, T.line, 1, 0)
+        return f
+    end
+
+    ------------------------------------------------------------ kartu profil
+    local kProfil = kartu(1, 78)
+    local avatar = make("ImageLabel", kProfil, {
+        Size = UDim2.fromOffset(56, 56),
+        Position = UDim2.fromOffset(10, 11),
+        BackgroundColor3 = T.panel2,
+        BorderSizePixel = 0,
+        Image = ""
+    })
+    corner(avatar, 28)
+    stroke(avatar, T.accent, 1, 0.5)
+    make("TextLabel", kProfil, {
+        Size = UDim2.new(1, -82, 0, 20),
+        Position = UDim2.fromOffset(76, 10),
+        BackgroundTransparency = 1,
+        Text = player.DisplayName,
+        TextColor3 = T.text,
+        TextSize = 15,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    })
+    local lblProfil = make("TextLabel", kProfil, {
+        Size = UDim2.new(1, -82, 0, 44),
+        Position = UDim2.fromOffset(76, 30),
+        BackgroundTransparency = 1,
+        Text = string.format("@%s · ID %d", tostring(player.Name), tonumber(player.UserId) or 0),
+        TextColor3 = T.muted,
+        TextSize = 11,
+        Font = Enum.Font.Code,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top
+    })
+    task.spawn(function()
+        local okT, img = pcall(function()
+            return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+        end)
+        if okT and type(img) == "string" then avatar.Image = img end
+    end)
+
+    ------------------------------------------------------------- kartu paket
+    local kPaket = kartu(2, 52)
+    make("TextLabel", kPaket, {
+        Size = UDim2.new(1, -20, 0, 18),
+        Position = UDim2.fromOffset(12, 8),
+        BackgroundTransparency = 1,
+        Text = "Paket " .. tostring(INFO_PAKET.nama),
+        TextColor3 = T.accent,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left
+    })
+    local lblPaket = make("TextLabel", kPaket, {
+        Size = UDim2.new(1, -20, 0, 22),
+        Position = UDim2.fromOffset(12, 26),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = T.muted,
+        TextSize = 11,
+        Font = Enum.Font.Code,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top
+    })
+    do
+        local teks
+        if INFO_PAKET.sampai then
+            -- sisa hari dihitung kasar dari tanggal UTC, cukup untuk pengingat
+            local th, bl, tg = string.match(INFO_PAKET.sampai, "(%d+)-(%d+)-(%d+)")
+            local sisa
+            if th then
+                local akhir = os.time({year = tonumber(th), month = tonumber(bl), day = tonumber(tg),
+                    hour = 12, min = 0, sec = 0})
+                sisa = math.floor((akhir - os.time()) / 86400)
+            end
+            teks = "Akses sampai " .. INFO_PAKET.sampai
+            if sisa then
+                teks = teks .. string.format(" · sisa %d hari", math.max(0, sisa))
+                if sisa <= 3 then
+                    lblPaket.TextColor3 = T.warn
+                end
+            end
+        elseif INFO_PAKET.nama == "Lengkap" then
+            teks = "Akses aktif tanpa batas tanggal"
+        else
+            teks = "Paket Sederhana: fitur dasar tanpa gate pelanggan"
+        end
+        lblPaket.Text = teks
+    end
+
+    --------------------------------------------------- kartu lokasi & angka
+    local kLokasi = kartu(3, 86)
+    make("TextLabel", kLokasi, {
+        Size = UDim2.new(1, -20, 0, 18),
+        Position = UDim2.fromOffset(12, 8),
+        BackgroundTransparency = 1,
+        Text = "DI MAP INI",
+        TextColor3 = T.accent,
+        TextSize = 12,
+        Font = Enum.Font.Code,
+        TextXAlignment = Enum.TextXAlignment.Left
+    })
+    local lblLokasi = make("TextLabel", kLokasi, {
+        Size = UDim2.new(1, -20, 0, 56),
+        Position = UDim2.fromOffset(12, 26),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = T.text,
+        TextSize = 11,
+        Font = Enum.Font.Code,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top
+    })
+
+    -- pusat kasar tiap area, dipakai untuk menebak kamu sedang di mana
+    local AREA = {
+        {nama = "Summit", pusat = Vector3.new(-6938, 2238, 22447)},
+        {nama = "Pulau Natal", pusat = Vector3.new(-8800, 2233, 23250)},
+    }
+    local function namaArea(pos)
+        local terdekat, jarak = nil, math.huge
+        for _, a in ipairs(AREA) do
+            local d = (Vector3.new(pos.X, 0, pos.Z) - Vector3.new(a.pusat.X, 0, a.pusat.Z)).Magnitude
+            if d < jarak then terdekat, jarak = a.nama, d end
+        end
+        if terdekat and jarak < 1200 then
+            return terdekat
+        end
+        return "Area lain"
+    end
+
+    local function bacaCoins()
+        local v = player:GetAttribute("Coins")
+        if type(v) == "number" then return v end
+        local ls = player:FindFirstChild("leaderstats")
+        local c = ls and ls:FindFirstChild("Coins")
+        if c and type(c.Value) == "number" then return c.Value end
+        return nil
+    end
+
+    local function ringkas(n)
+        if not n then return "—" end
+        local a = math.abs(n)
+        if a >= 1e9 then return string.format("%.2fB", n / 1e9) end
+        if a >= 1e6 then return string.format("%.2fM", n / 1e6) end
+        if a >= 1e3 then return string.format("%.1fK", n / 1e3) end
+        return tostring(math.floor(n))
+    end
+
+    local mulaiSesi = os.clock()
+    local function perbaruiLokasi()
+        local root = getRoot()
+        local lokasi = "karakter belum siap"
+        if root then
+            local p = root.Position
+            lokasi = string.format("%s (%d, %d, %d)", namaArea(p),
+                math.floor(p.X), math.floor(p.Y), math.floor(p.Z))
+        end
+        local detik = math.floor(os.clock() - mulaiSesi)
+        lblLokasi.Text = string.format(
+            "Map   : %s\nPosisi: %s\nCoins : %s   Luck: %s\nSesi  : %02d:%02d:%02d · %d waypoint",
+            X.mapName(), lokasi, ringkas(bacaCoins()),
+            X.luckTerakhir and ("x" .. ringkas(X.luckTerakhir)) or "—",
+            math.floor(detik / 3600), math.floor(detik / 60) % 60, detik % 60,
+            #waypoints)
+    end
+    perbaruiLokasi()
+
+    ------------------------------------------------------ kartu status kerja
+    sectionTitle(page, "AKSES CEPAT", 10)
+    noteLabel(page, "Saklar yang sama dengan di tab masing-masing, dikumpulkan di sini supaya tidak perlu pindah tab.", 11, T.muted, 26)
+
+    -- urutan sesuai alur yang paling sering dipakai di map ini
+    local CEPAT = {"autoGrill", "autoCook", "fillStockNow", "bagSellNow",
+        "fastFish", "machineAuto", "savePos", "teleportSel"}
+    local adaCepat = 0
+    for i, id in ipairs(CEPAT) do
+        local def = featureById[id]
+        if def then
+            adaCepat += 1
+            buildFeatureRow(page, def, 20 + i)
+        end
+    end
+    if adaCepat == 0 then
+        noteLabel(page, "Belum ada fitur yang bisa ditampilkan di sini.", 21, T.muted, 24)
+    end
+
+    -- angka di kartu lokasi diperbarui tiap detik, hanya saat tab ini terbuka
+    task.spawn(function()
+        while gui.Parent do
+            if page.Visible then
+                pcall(perbaruiLokasi)
+            end
+            task.wait(1)
+        end
+    end)
+end)()
+
+---------------------------------------------------------------------
+-- SETTINGS DILIPAT PER BAGIAN
+-- Isi tab Settings dikelompokkan ulang berdasarkan LayoutOrder yang sudah
+-- dipakai di atas, lalu tiap kelompok dibungkus frame yang bisa ditutup.
+-- UIListLayout melewati anak yang Visible = false, jadi bagian yang tertutup
+-- tidak menyisakan ruang kosong.
+---------------------------------------------------------------------
+do
+    local BAGIAN = {
+        {nama = "UMUM",                 dari = 1,   sampai = 68,  buka = true},
+        {nama = "TAMPILAN & PERFORMA",  dari = 69,  sampai = 79,  buka = true},
+        {nama = "AKUN & DATA",          dari = 80,  sampai = 99,  buka = false},
+        {nama = "HOTKEY",               dari = 100, sampai = 998, buka = false},
+    }
+
+    -- kumpulkan dulu seluruh anak, baru dipindahkan, supaya frame pembungkus
+    -- yang baru dibuat tidak ikut terjaring
+    local isiBagian = {}
+    for i, b in ipairs(BAGIAN) do
+        isiBagian[i] = {}
+        for _, anak in ipairs(pages.settings:GetChildren()) do
+            if anak:IsA("GuiObject") and anak.LayoutOrder >= b.dari and anak.LayoutOrder <= b.sampai then
+                table.insert(isiBagian[i], anak)
+            end
+        end
+    end
+
+    for i, b in ipairs(BAGIAN) do
+        local urut = 10 + i * 10
+
+        local kepala = make("TextButton", pages.settings, {
+            Size = UDim2.new(1, -6, 0, 30),
+            LayoutOrder = urut,
+            BackgroundColor3 = T.panel2,
+            Text = "",
+            AutoButtonColor = false
+        })
+        corner(kepala, 7)
+        stroke(kepala, T.line, 1, 0)
+
+        local panah = make("TextLabel", kepala, {
+            Size = UDim2.fromOffset(20, 30),
+            Position = UDim2.fromOffset(10, 0),
+            BackgroundTransparency = 1,
+            Text = "▾",
+            TextColor3 = T.accent,
+            TextSize = 12,
+            Font = Enum.Font.GothamBold
+        })
+        make("TextLabel", kepala, {
+            Size = UDim2.new(1, -40, 1, 0),
+            Position = UDim2.fromOffset(32, 0),
+            BackgroundTransparency = 1,
+            Text = b.nama,
+            TextColor3 = T.text,
+            TextSize = 12,
+            Font = Enum.Font.GothamBold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+
+        local isi = make("Frame", pages.settings, {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            LayoutOrder = urut + 1,
+            BackgroundTransparency = 1
+        })
+        make("UIListLayout", isi, {
+            Padding = UDim.new(0, 6),
+            SortOrder = Enum.SortOrder.LayoutOrder
+        })
+
+        for _, anak in ipairs(isiBagian[i]) do
+            anak.Parent = isi
+        end
+
+        local buka = b.buka
+        local function terapkan()
+            isi.Visible = buka
+            panah.Text = buka and "▾" or "▸"
+        end
+        kepala.MouseButton1Click:Connect(function()
+            buka = not buka
+            terapkan()
+        end)
+        terapkan()
+    end
 end
 
 noteLabel(pages.settings, "Semua data tersimpan per akun (UserId). Waypoint dan rekaman per map; hotkey, pin, dan pengaturan per akun di file executor (jika readfile/writefile tersedia). Semua hotkey diatur dari sini.", 999, T.muted, 56)
@@ -5681,7 +6063,7 @@ noteLabel(pages.settings, "Semua data tersimpan per akun (UserId). Waypoint dan 
 -- TAB SIDEBAR + PENCARIAN FITUR
 ---------------------------------------------------------------------
 local tabs = {}
-local currentTab = "wp"
+local currentTab = "home"
 
 local function makeTab(id, text, order)
     local btn = make("TextButton", sidebar, {
@@ -5739,6 +6121,7 @@ local function setTabActive(tab, active)
     tab.label.TextColor3 = active and T.dark or T.muted
 end
 
+makeTab("home", "Beranda", 0)
 makeTab("wp", "Waypoint", 1)
 makeTab("fish", "Mancing", 6)
 makeTab("notif", "Notifikasi", 10)
@@ -6111,7 +6494,7 @@ if migrated and migrated > 0 then
 end
 
 Storage.updateStatus()
-showTab("wp")
+showTab("home")
 updateAllRows()
 refresh()
 refreshRec()
