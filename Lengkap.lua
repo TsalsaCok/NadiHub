@@ -47,7 +47,7 @@ local player = Players.LocalPlayer
 -- 7 hari. Tanpa izin tersimpan, script tetap berhenti.
 ---------------------------------------------------------------------
 local gateOk, gateWhy = (function()
-    local URL = "https://raw.githubusercontent.com/TsalsaCok/PotatoHub_TheSea_AntiAFK_V2.lua/refs/heads/main/users.json"
+    local URL = "https://raw.githubusercontent.com/TsalsaCok/NadiHub/refs/heads/main/users.json"
     local CACHE_FILE = "ArchHub_gate.json"
     local CACHE_DAYS = 7
     local uid = tostring(player.UserId)
